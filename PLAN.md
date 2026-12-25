@@ -1,0 +1,49 @@
+# Plan
+
+Started 25 December 2026. One rule for this file: nothing is ticked until its number exists in the repo.
+
+## Done (v0.1, 25 Dec)
+
+- [x] Linear loop with four caps
+- [x] Network gate, loopback only, with a source test that keeps it the only gate
+- [x] Policy as JSON with a floor in code
+- [x] Three tools: read, search, write a draft
+- [x] Append-only session log and resume after a crash
+- [x] Leak suite: 76 cases, 0 leaks, against a scripted model
+- [x] Mutation check: 7 deliberate bugs, 7 caught (6 at first, 1 after adding a test)
+
+## Week 1 (to 1 Jan): a real model on the Mac
+
+- [ ] Pick a local model that fits 18 GB. Record peak memory and tokens per second for 2 or 3 candidates.
+- [ ] First real runs. Measure: share of turns with a usable JSON action, turns per task, tasks finished.
+- [ ] Replace substring search with a call to Jarvis's own retrieval, on loopback.
+- [ ] Leak suite to 100+ cases. Add encoded secrets, long-context injections, and tool results that carry
+      instructions.
+- [ ] Run the leak scenarios with the real model reading hostile notes, not a script.
+- [ ] Read-only leak test of the existing Jarvis MCP path that cloud models use. Report the number as found.
+- [ ] CI on every push.
+
+## Week 2 (to 8 Jan): evals and the second lane
+
+- [ ] Eval gate: no harness change merges unless the sealed task set does not get worse. Reuse agent-eval-harness.
+- [ ] Spend ledger for anything that uses an API key, with a daily cap in the policy.
+- [ ] Cloud lane, coding only: call the official `claude -p` binary as a worker. No private notes in this lane.
+- [ ] Review experiment: on 30 to 50 diffs with planted bugs, compare two fresh Claude reviews with one Claude plus
+      one Gemini review. Gemini is run by hand through Google's own CLI, never on a schedule. Report recall,
+      unique catches, cost and minutes.
+- [ ] OS-level sandbox for the private lane process.
+
+## Week 3 (to 15 Jan): reliability and write-up
+
+- [ ] Nightly unattended runs of the private lane. Report completion rate, interventions, failure types, and how
+      many crashed runs resumed from the log.
+- [ ] Ablations on the sealed set: turn each component off in turn and report the change in score and cost.
+      Delete what does not earn its place, and say so.
+- [ ] Write-up with every number, the method, and the limits.
+
+## Not building
+
+- A multi-model council. The evidence for more than two reviewers is weak.
+- A router that reuses a subscription login. It breaks both vendors' terms.
+- Vector search over code.
+- Anything that sends, posts or pays. Output is drafts.

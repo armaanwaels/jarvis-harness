@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "lane": "private",
+  "egress": {
+    "allow_hosts": ["127.0.0.1", "::1", "localhost"],
+    "allow_schemes": ["http"],
+    "follow_redirects": false
+  },
+  "tools": {
+    "allow": ["read_file", "search_notes", "write_draft"]
+  },
+  "read_roots": ["notes"],
+  "draft_dir": "drafts",
+  "limits": {
+    "max_turns": 12,
+    "max_malformed": 3,
+    "max_tool_output_chars": 30000,
+    "wall_clock_seconds": 600
+  }
+}
