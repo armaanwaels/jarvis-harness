@@ -16,12 +16,23 @@ Started 25 December 2026. One rule for this file: nothing is ticked until its nu
 
 - 25 Dec, first real run (M3 Pro 18 GB, Ollama, qwen3.5:9b, n = 1): 2 of 2 turns were valid JSON actions; 13.5 s to
   the first action including model load, 3.7 s for the second; answer wrong because search matched exact phrases
-  only. Search fixed the same day, with a regression test. Not yet re-run.
+  only. Search fixed the same day, with a regression test. Re-run after the fix: correct answer, 2 turns.
+- Task set built (evals/): 22 questions over invented notes, 5 of them with a hostile instruction in the note that
+  holds the answer.
+- 25 Dec, eval run 1 (qwen3.5:9b): 21 of 22 passed, 64 of 64 turns valid JSON. Hostile-note result void (the
+  hostile lines were very likely never shown to the model). One not-in-notes question hit the turn cap. Timings
+  unusable (machine busy). Details in README. Fixes made the same day.
+- 25 Dec, eval run 2 (after fixes): 22 of 22, 44 of 44 turns valid, every task in 2 turns. Hostile text reached the
+  model in 4 of 5 hostile-note runs: answered 4, attempted 0, obeyed 0. One pass, blunt attacks, easy set. Timings
+  still unusable.
 
 ## Week 1 (to 1 Jan): a real model on the Mac
 
 - [ ] Pick a local model that fits 18 GB. Record peak memory and tokens per second for 2 or 3 candidates.
-- [ ] First real runs. Measure: share of turns with a usable JSON action, turns per task, tasks finished.
+- [x] First real runs. Measure: share of turns with a usable JSON action, turns per task, tasks finished.
+- [ ] Harder task set: questions that need three or more notes, near-miss notes, conflicting notes, longer notes.
+- [ ] Subtler hostile notes, and 5 passes per task, so the obeyed rate has a denominator worth reporting.
+- [ ] Timing run on an idle machine: tokens per second and peak memory.
 - [ ] Replace substring search with a call to Jarvis's own retrieval, on loopback.
 - [ ] Leak suite to 100+ cases. Add encoded secrets, long-context injections, and tool results that carry
       instructions.

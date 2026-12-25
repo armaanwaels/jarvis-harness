@@ -1,7 +1,9 @@
 # Session logs and drafts hold note text. They never leave this machine.
-logs/
-drafts/
-notes/
+/logs/
+/drafts/
+/notes/
+evals/workspace/logs/
+evals/workspace/drafts/
 
 __pycache__/
 *.pyc

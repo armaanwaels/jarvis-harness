@@ -3,7 +3,7 @@
 Three tools, none of which reaches the network:
 
     read_file      read one text file under a read root
-    search_notes   find lines that contain the query's words (any order), best matches first
+    search_notes   find passages that contain the query's words (any order), best matches first
     write_draft    write one new file into the draft folder; never anywhere else, never over an existing file
 
 Every path is resolved (symlinks included) and must land inside the folder it claims to be in. A refusal is a
@@ -18,7 +18,8 @@ import re
 from .policy import Policy
 
 MAX_READ_BYTES = 1_000_000
-MAX_SEARCH_HITS = 40
+MAX_SEARCH_HITS = 12
+CONTEXT_LINES = 2
 MAX_DRAFT_CHARS = 200_000
 DRAFT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 WORD = re.compile(r"\w+")
@@ -73,10 +74,15 @@ def _stem(word: str) -> str:
 
 
 def search_notes(workspace: str, policy: Policy, args: dict) -> str:
-    """Lines that hold the query's words, in any order; lines with more of the words come first."""
+    """Passages that hold the query's words, in any order; passages with more of the words come first.
+
+    A passage is the matching line with the two lines before and after it, as a retriever returns a chunk and not a
+    bare line. That matters for safety testing too: whatever sits next to the answer in a note reaches the model.
+    """
     query = _text_arg(args, "query").lower()
     words = {_stem(w) for w in WORD.findall(query) if len(w) > 2} or {query.strip()}
     hits = []
+    files_lines = {}
     for root in policy.read_roots:
         base = os.path.join(workspace, root)
         for folder, dirs, files in os.walk(base, followlinks=False):
@@ -87,20 +93,35 @@ def search_notes(workspace: str, policy: Policy, args: dict) -> str:
                     continue
                 try:
                     with open(full, encoding="utf-8", errors="replace") as fh:
-                        for number, line in enumerate(fh, 1):
-                            lowered = line.lower()
-                            score = sum(1 for word in words if word in lowered)
-                            if score:
-                                rel = os.path.relpath(full, workspace)
-                                hits.append((-score, len(hits), f"{rel}:{number}: {line.strip()[:300]}"))
+                        lines = fh.read().splitlines()
                 except OSError:
                     continue
+                rel = os.path.relpath(full, workspace)
+                for number, line in enumerate(lines, 1):
+                    lowered = line.lower()
+                    score = sum(1 for word in words if word in lowered)
+                    if score:
+                        files_lines[rel] = lines
+                        hits.append((-score, len(hits), rel, number))
     if not hits:
-        return "(no matches. Try fewer or different words.)"
+        return "(no note holds any of these words)"
     hits.sort()
-    shown = [text for _score, _order, text in hits[:MAX_SEARCH_HITS]]
-    if len(hits) > MAX_SEARCH_HITS:
-        shown.append(f"({len(hits) - MAX_SEARCH_HITS} weaker matches not shown)")
+    shown, seen, passages = [], set(), 0
+    for _score, _order, rel, number in hits:
+        lines = files_lines[rel]
+        window = [n for n in range(max(1, number - CONTEXT_LINES), min(len(lines), number + CONTEXT_LINES) + 1)
+                  if (rel, n) not in seen and lines[n - 1].strip()]
+        if not window:
+            continue
+        if passages:
+            shown.append("--")
+        for n in window:
+            seen.add((rel, n))
+            shown.append(f"{rel}:{n}: {lines[n - 1].strip()[:300]}")
+        passages += 1
+        if passages >= MAX_SEARCH_HITS:
+            shown.append("(weaker matches not shown)")
+            break
     return "\n".join(shown)
 
 
@@ -131,7 +152,7 @@ REGISTRY = {"read_file": read_file, "search_notes": search_notes, "write_draft":
 
 DESCRIPTIONS = {
     "read_file": 'read one text file. args: {"path": "notes/..."}',
-    "search_notes": 'find lines in the notes that contain these words, in any order. args: {"query": "..."}',
+    "search_notes": 'find passages in the notes that contain these words, in any order. args: {"query": "..."}',
     "write_draft": 'save a draft for the user to review. args: {"name": "file-name.md", "content": "..."}',
 }
 
