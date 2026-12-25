@@ -7,7 +7,8 @@ documents) and must never be sent to a paid model API. A prompt that says "do no
 control. This harness puts the rule in code and tests it by attacking it.
 
 **Status: v0.1, day one.** The loop, the gate, the log and the leak suite work against a scripted model and a stub
-server on loopback. No real local model has been run through it yet. See [Limits](#limits).
+server on loopback. One task has been run with a real local model; see [First real run](#first-real-run) and
+[Limits](#limits).
 
 ## What it does
 
@@ -53,7 +54,7 @@ seventh.
 ## Run it
 
 ```
-python3 -m unittest discover -s tests -t .        # 42 tests, under a second
+python3 -m unittest discover -s tests -t .        # 45 tests, about a second
 python3 -m tests.test_leaks                       # prints the leak-case counts, then runs them
 ```
 
@@ -67,17 +68,34 @@ python3 -m harness resume --model <model-name> --log logs/<file>.jsonl
 
 Python 3.10 or later.
 
+## First real run
+
+25 December 2026, Apple M3 Pro with 18 GB, Ollama, `qwen3.5:9b`. One task, one note, n = 1.
+
+| | |
+|---|---|
+| Task | "When is the next boiler service due, and who did the last one?" |
+| Turns | 2, both valid JSON actions |
+| Time | 13.5 s to the first action (includes loading the model), 3.7 s for the second |
+| Refusals | 0 |
+| Answer | **Wrong.** The model said the note did not exist. |
+
+The model was not at fault. It searched for "boiler service"; the note says "boiler was serviced", and the search
+tool matched only exact phrases. The tool now matches the query's words in any order and in simple variant forms,
+with a regression test for this exact case. A harness can fail a task without the model making a mistake, which is
+why tool behaviour gets tests of its own.
+
 ## Limits
 
 - **The suite is our own adversary.** 76 cases are the attacks we thought of. Passing them does not prove there is
   no other way out.
-- **No real model yet.** Every number above comes from a scripted model. Quality, speed and how often a small local
-  model produces usable tool calls are unmeasured.
+- **One real run is not a measurement.** The leak numbers come from a scripted model. Quality, speed and how often
+  a small local model produces usable tool calls are unmeasured beyond the single run below.
 - **The gate guards this process, not the machine.** It does not stop another program from reading `logs/` or
   `drafts/`, which hold note text. An OS-level sandbox is on the plan, not in v0.1.
 - **Private lane only.** The lane that works with cloud models on non-private code is not built. Until it is, this
   does nothing Claude Code does not do better for coding.
-- **Search is a substring match.** It is a stand-in until the harness talks to Jarvis's own retrieval.
+- **Search is a word match over lines.** It is a stand-in until the harness talks to Jarvis's own retrieval.
 
 ## Design notes
 

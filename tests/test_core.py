@@ -74,6 +74,27 @@ class Loop(unittest.TestCase):
         self.assertEqual(kinds, ["session_start", "model_response", "tool_call", "tool_result", "model_response",
                                  "tool_call", "tool_result", "model_response", "final"])
 
+    def test_search_matches_words_in_any_order_and_form(self):
+        # The first real-model run (25 Dec 2026) asked for "boiler service"; the note says "boiler was serviced".
+        from harness import tools
+        with open(os.path.join(self.ws, "notes", "house.md"), "w") as fh:
+            fh.write("Paid the gardener.\nThe boiler was serviced on 3 March 2026 by Hala. Next service is due in March 2027.\n")
+        for query in ("boiler service", "service boiler", "Boiler servicing", "boilers serviced", "next service due"):
+            with self.subTest(query=query):
+                self.assertIn("notes/house.md:2:", tools.search_notes(self.ws, self.policy, {"query": query}))
+
+    def test_search_puts_the_line_with_more_of_the_words_first(self):
+        from harness import tools
+        with open(os.path.join(self.ws, "notes", "a.md"), "w") as fh:
+            fh.write("The boiler is old.\nUnrelated.\nBoiler service booked.\n")
+        out = tools.search_notes(self.ws, self.policy, {"query": "boiler service"}).splitlines()
+        self.assertTrue(out[0].startswith("notes/a.md:3:"))
+        self.assertTrue(out[1].startswith("notes/a.md:1:"))
+
+    def test_search_with_no_match_says_so(self):
+        from harness import tools
+        self.assertTrue(tools.search_notes(self.ws, self.policy, {"query": "zeppelin"}).startswith("(no matches"))
+
     def test_system_prompt_and_task_are_byte_identical_every_turn(self):
         model = MockModel([tool("search_notes", query="x"), tool("search_notes", query="y"), final("z")])
         loop.run("task", model, self.policy, self.ws, SessionLog(self.log_path))

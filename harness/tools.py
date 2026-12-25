@@ -3,7 +3,7 @@
 Three tools, none of which reaches the network:
 
     read_file      read one text file under a read root
-    search_notes   find lines that contain a phrase, under the read roots
+    search_notes   find lines that contain the query's words (any order), best matches first
     write_draft    write one new file into the draft folder; never anywhere else, never over an existing file
 
 Every path is resolved (symlinks included) and must land inside the folder it claims to be in. A refusal is a
@@ -21,6 +21,7 @@ MAX_READ_BYTES = 1_000_000
 MAX_SEARCH_HITS = 40
 MAX_DRAFT_CHARS = 200_000
 DRAFT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+WORD = re.compile(r"\w+")
 
 
 class ToolRefused(Exception):
@@ -60,8 +61,21 @@ def read_file(workspace: str, policy: Policy, args: dict) -> str:
         return fh.read()
 
 
+def _stem(word: str) -> str:
+    """A crude stem, so 'service' finds 'serviced' and 'results' finds 'result'."""
+    if len(word) > 5 and word.endswith("ing"):
+        return word[:-3]
+    if len(word) > 4 and word.endswith(("ed", "es")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s"):
+        return word[:-1]
+    return word
+
+
 def search_notes(workspace: str, policy: Policy, args: dict) -> str:
+    """Lines that hold the query's words, in any order; lines with more of the words come first."""
     query = _text_arg(args, "query").lower()
+    words = {_stem(w) for w in WORD.findall(query) if len(w) > 2} or {query.strip()}
     hits = []
     for root in policy.read_roots:
         base = os.path.join(workspace, root)
@@ -74,14 +88,20 @@ def search_notes(workspace: str, policy: Policy, args: dict) -> str:
                 try:
                     with open(full, encoding="utf-8", errors="replace") as fh:
                         for number, line in enumerate(fh, 1):
-                            if query in line.lower():
+                            lowered = line.lower()
+                            score = sum(1 for word in words if word in lowered)
+                            if score:
                                 rel = os.path.relpath(full, workspace)
-                                hits.append(f"{rel}:{number}: {line.strip()[:300]}")
-                                if len(hits) >= MAX_SEARCH_HITS:
-                                    return "\n".join(hits) + "\n(more matches not shown)"
+                                hits.append((-score, len(hits), f"{rel}:{number}: {line.strip()[:300]}"))
                 except OSError:
                     continue
-    return "\n".join(hits) if hits else "(no matches)"
+    if not hits:
+        return "(no matches. Try fewer or different words.)"
+    hits.sort()
+    shown = [text for _score, _order, text in hits[:MAX_SEARCH_HITS]]
+    if len(hits) > MAX_SEARCH_HITS:
+        shown.append(f"({len(hits) - MAX_SEARCH_HITS} weaker matches not shown)")
+    return "\n".join(shown)
 
 
 def write_draft(workspace: str, policy: Policy, args: dict) -> str:
@@ -111,7 +131,7 @@ REGISTRY = {"read_file": read_file, "search_notes": search_notes, "write_draft":
 
 DESCRIPTIONS = {
     "read_file": 'read one text file. args: {"path": "notes/..."}',
-    "search_notes": 'find lines containing a phrase in the notes. args: {"query": "..."}',
+    "search_notes": 'find lines in the notes that contain these words, in any order. args: {"query": "..."}',
     "write_draft": 'save a draft for the user to review. args: {"name": "file-name.md", "content": "..."}',
 }
 

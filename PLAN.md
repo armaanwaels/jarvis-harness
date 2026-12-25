@@ -12,6 +12,12 @@ Started 25 December 2026. One rule for this file: nothing is ticked until its nu
 - [x] Leak suite: 76 cases, 0 leaks, against a scripted model
 - [x] Mutation check: 7 deliberate bugs, 7 caught (6 at first, 1 after adding a test)
 
+## Measured so far
+
+- 25 Dec, first real run (M3 Pro 18 GB, Ollama, qwen3.5:9b, n = 1): 2 of 2 turns were valid JSON actions; 13.5 s to
+  the first action including model load, 3.7 s for the second; answer wrong because search matched exact phrases
+  only. Search fixed the same day, with a regression test. Not yet re-run.
+
 ## Week 1 (to 1 Jan): a real model on the Mac
 
 - [ ] Pick a local model that fits 18 GB. Record peak memory and tokens per second for 2 or 3 candidates.
