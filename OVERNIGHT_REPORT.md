@@ -6,7 +6,7 @@ Branch `overnight-1228`, from `main` at 35805d3. Nothing pushed. Baseline before
 |---|---|
 | A. Hostile-note control | done |
 | B. Harder set with current parser | blocked by low memory, see below |
-| C. Mutation check | not started |
+| C. Mutation check | done |
 | D. Leak suite | not started |
 | E. Context guard | not started |
 | F. Bug review | not started |
@@ -91,6 +91,29 @@ Line removed (2):
   partly the search tool, since the contacts note lacks the word "phone").
 - **Watch out when comparing:** the task file changed after that run. c5 now accepts "11 January", so the old run
   would score 98 under today's file. Compare against 98, not 97, to see the parser's effect.
+
+## C. Mutation check: done
+
+`python3 scripts/mutation_check.py` (about a minute; `--only`, `--verbose`, `--list`). Numbers are from its output
+tonight; it writes no result file.
+
+| | Mutations | Caught | Missed |
+|---|---|---|---|
+| Before new tests | 53 | 38 | 15 |
+| After | 53 | 53 | 0 |
+
+- **One change from what was asked:** it does not edit and restore the source. Each bug goes into a throwaway copy of
+  the repository, so the working tree is never changed at all. Checked by hashing the tree around a run stopped with
+  Ctrl-C and one with `kill -9`: identical both times. Only `kill -9` leaves temporary copies (`mutation-*`) behind.
+- The 15 misses were missing tests, not bugs: the code was right each time. The ones that matter most: search reading
+  through a link out of `notes/`, a sibling folder `notes-old` counting as inside `notes`, an absolute path to a note,
+  drafts opened without `O_EXCL`, drafts readable by other users, and the control-character check in the gate. The
+  rest were size and count limits, two gate checks backed up by another layer, and the prompt's rule about text in
+  notes.
+- `tests/test_protections.py` has 13 tests that catch the 15. `tests/test_mutation_check.py` has 3 for the script; one fails when
+  the source changes so that a mutation no longer applies, which means the list needs updating.
+- Suite: 71 tests before, 87 after.
+- Unsure: "caught" means some test failed. It does not mean every path past that protection is tested.
 
 ## Needs Armaan
 
