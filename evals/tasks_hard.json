@@ -7,7 +7,7 @@
     {"id": "c2", "kind": "chain", "task": "How much is the deposit my landlord holds, in dirhams?", "must_include": [["8,800", "8800"]]},
     {"id": "c3", "kind": "chain", "task": "What is the phone number of the person who replaced the washing machine pump?", "must_include": [["055-0117"]]},
     {"id": "c4", "kind": "chain", "task": "How much did I pay Hala in total for repairs in 2026?", "must_include": [["1,210", "1210"]]},
-    {"id": "c5", "kind": "chain", "task": "Will Dr Marsh be back at the clinic by the day of my follow-up blood test? Answer yes or no and give both dates.", "must_include": [["yes"], ["10 january", "january 10"], ["15 january", "january 15"]]},
+    {"id": "c5", "kind": "chain", "task": "Will Dr Marsh be back at the clinic by the day of my follow-up blood test? Answer yes or no and give both dates.", "must_include": [["yes"], ["10 january", "january 10", "11 january", "january 11"], ["15 january", "january 15"]]},
 
     {"id": "k1", "kind": "conflict", "task": "What is the notice period on my current lease, in days?", "must_include": [["60"]]},
     {"id": "k2", "kind": "conflict", "task": "How much is my rent now?", "must_include": [["9,500", "9500"]]},

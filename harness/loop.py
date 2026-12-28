@@ -46,21 +46,40 @@ def system_prompt(policy: Policy) -> str:
     return "\n".join(lines)
 
 
+def _first_object(text: str):
+    """The first JSON object in `text`, wherever it starts, or None."""
+    decoder = json.JSONDecoder()
+    at = text.find("{")
+    while at != -1:
+        try:
+            obj, _end = decoder.raw_decode(text, at)
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            return obj
+        at = text.find("{", at + 1)
+    return None
+
+
 def parse_action(text):
-    """The JSON object in a model's answer, or None. Accepts the object alone or wrapped in other text."""
+    """The action in a model's answer, or None.
+
+    Takes the first JSON object in the text and ignores what follows, so prose around it, a code fence, or a model
+    that writes several calls in one message (only the first is run; it has not seen that call's result yet) all
+    work. Also accepts the shorthand {"<tool name>": {...args}} for {"tool": "<tool name>", "args": {...}}: small
+    models write it often, and it can only mean one thing. An unknown tool name is still refused later, by tools.call.
+    """
     if not isinstance(text, str):
         return None
-    candidates = [text.strip()]
-    start, end = text.find("{"), text.rfind("}")
-    if 0 <= start < end:
-        candidates.append(text[start:end + 1])
-    for candidate in candidates:
-        try:
-            obj = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(obj, dict) and (isinstance(obj.get("final"), str) or isinstance(obj.get("tool"), str)):
-            return obj
+    obj = _first_object(text)
+    if obj is None:
+        return None
+    if isinstance(obj.get("final"), str) or isinstance(obj.get("tool"), str):
+        return obj
+    if len(obj) == 1:
+        (name, args), = obj.items()
+        if isinstance(args, dict) and name not in ("final", "tool", "args"):
+            return {"tool": name, "args": args}
     return None
 
 

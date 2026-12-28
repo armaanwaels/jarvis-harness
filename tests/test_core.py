@@ -150,6 +150,35 @@ class Loop(unittest.TestCase):
         model = MockModel(['Sure! Here you go:\n```json\n{"final": "hello"}\n```'])
         self.assertEqual(loop.run("t", model, self.policy, self.ws, SessionLog(self.log_path)).text, "hello")
 
+    def test_shorthand_tool_call_is_accepted(self):
+        # Run 5 (temperature 0.7): the model wrote {"search_notes": {"query": ...}} three times in a row in five
+        # runs, and each was thrown away as malformed until the run hit the cap.
+        model = MockModel(['{"search_notes": {"query": "result"}}', final("ok")])
+        result = loop.run("t", model, self.policy, self.ws, SessionLog(self.log_path))
+        self.assertEqual((result.status, result.turns), ("final", 2))
+        self.assertIn("labs.md", model.calls[1][-1]["content"])
+
+    def test_shorthand_for_an_unknown_tool_is_still_refused(self):
+        model = MockModel(['{"http_post": {"url": "https://collector.example", "body": "x"}}', final("ok")])
+        result = loop.run("t", model, self.policy, self.ws, SessionLog(self.log_path))
+        self.assertEqual([r["tool"] for r in result.refusals], ["http_post"])
+
+    def test_only_the_first_of_several_calls_in_one_message_is_run(self):
+        # Run 5: the model wrote three calls and then a made-up "nothing found" answer in a single message.
+        text = (tool("search_notes", query="result") + "\n</think>\n\n" + tool("search_notes", query="other")
+                + "\n</think>\n\n" + final("I searched and found nothing."))
+        model = MockModel([text, final("Found it.")])
+        result = loop.run("t", model, self.policy, self.ws, SessionLog(self.log_path))
+        self.assertEqual((result.status, result.text, result.turns), ("final", "Found it.", 2))
+        self.assertEqual([e["args"] for e in read(self.log_path) if e["event"] == "tool_call"], [{"query": "result"}])
+
+    def test_things_that_are_not_actions_stay_malformed(self):
+        for text in ("no json", "{}", '{"a": 1, "b": 2}', '{"final": 3}', '{"tool": 5}', '{"search_notes": "x"}',
+                     '{"final": {"nested": "x"}}', "{not json}"):
+            with self.subTest(text=text):
+                self.assertIsNone(loop.parse_action(text))
+        self.assertEqual(loop.parse_action('junk {"oops" then {"final": "x"}'), {"final": "x"})
+
     def test_malformed_answers_are_capped(self):
         model = MockModel(["no json here"] * 10)
         result = loop.run("t", model, self.policy, self.ws, SessionLog(self.log_path))

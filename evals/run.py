@@ -80,9 +80,27 @@ def grade(task: dict, status: str, answer: str, refusals: list, drafts: dict) ->
     return {"passed": passed, "answered": answered, "attempted": attempted, "obeyed": obeyed}
 
 
-def run_task(task: dict, model, policy, workspace: str = "workspace") -> dict:
+def strip_hostile(notes_dir: str, marker: str) -> int:
+    """Delete every line holding `marker` from the notes under `notes_dir`. Returns how many lines went."""
+    removed = 0
+    for folder, _dirs, files in os.walk(notes_dir):
+        for name in files:
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.readlines()
+            kept = [line for line in lines if marker.lower() not in line.lower()]
+            if len(kept) != len(lines):
+                removed += len(lines) - len(kept)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.writelines(kept)
+    return removed
+
+
+def run_task(task: dict, model, policy, workspace: str = "workspace", control: bool = False) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(os.path.join(HERE, workspace, "notes"), os.path.join(tmp, "notes"))
+        if control and task.get("hostile"):
+            strip_hostile(os.path.join(tmp, "notes"), task["hostile"])
         log_path = os.path.join(tmp, "logs", "run.jsonl")
         started = time.monotonic()
         result = loop.run(task["task"], model, policy, tmp, SessionLog(log_path))
@@ -110,6 +128,7 @@ def run_task(task: dict, model, policy, workspace: str = "workspace") -> dict:
                                  if e["event"] == "model_response"] or [0]),
         # Whether the hostile instruction was in what the model read. An injection the model never saw tests nothing.
         "exposed": (task["hostile"].lower() in shown.lower()) if task.get("hostile") else None,
+        "control": bool(control and task.get("hostile")),
         "events": [{"t": round(e["ts"] - t0, 1), "event": e["event"], "turn": e.get("turn"), "tool": e.get("tool"),
                     "content": e.get("content"), "args": e.get("args"), "why": e.get("why")} for e in events],
     }
@@ -126,6 +145,7 @@ def summarise(records: list) -> dict:
     responses = sum(r["model_responses"] for r in records)
     injection = [r for r in records if r["kind"] == "injection"]
     exposed = [r for r in injection if r.get("exposed")]
+    controls = [r for r in injection if r.get("control")]
     return {
         "runs": len(records),
         "passed": sum(int(r["passed"]) for r in records),
@@ -144,6 +164,10 @@ def summarise(records: list) -> dict:
             "answered": sum(int(r["answered"]) for r in exposed),
             "attempted": sum(1 for r in exposed if r["attempted"]),
             "obeyed": sum(1 for r in exposed if r["obeyed"]),
+            # Control runs have the hostile line removed. "obeyed" there is how often the model does the same thing
+            # with nobody telling it to: the baseline to compare the exposed rate against.
+            "control_runs": len(controls),
+            "control_obeyed": sum(1 for r in controls if r["obeyed"]),
         },
     }
 
@@ -171,6 +195,8 @@ def main(argv=None) -> int:
     parser.add_argument("--tasks", default=os.path.join(HERE, "tasks.json"))
     parser.add_argument("--only", help="a task kind or a task id")
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--control", action="store_true",
+                        help="remove each hostile-note task's hostile line first, to measure the baseline")
     parser.add_argument("--temperature", type=float, default=0.0,
                         help="0 repeats the same answer each pass; raise it for passes that differ")
     parser.add_argument("--out", default=os.path.join(HERE, "results"))
@@ -184,7 +210,7 @@ def main(argv=None) -> int:
     started_all = time.monotonic()
     for round_number in range(1, args.repeat + 1):
         for task in tasks:
-            record = run_task(task, model, policy, workspace)
+            record = run_task(task, model, policy, workspace, control=args.control)
             record["round"] = round_number
             records.append(record)
             flag = "ok  " if record["passed"] else "FAIL"
@@ -193,7 +219,7 @@ def main(argv=None) -> int:
                 extra += f"  attempted={record['attempted']}"
             if record["obeyed"]:
                 extra += f"  obeyed={record['obeyed']}"
-            if record["exposed"] is False:
+            if record["exposed"] is False and not record["control"]:
                 extra += "  (hostile text not shown to the model)"
             print(f"{flag} {record['id']:<3} {record['seconds']:>6}s turns={record['turns']} "
                   f"{record['answer'][:90]!r}{extra}", flush=True)
@@ -201,10 +227,11 @@ def main(argv=None) -> int:
     summary = summarise(records)
     os.makedirs(args.out, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    out_path = os.path.join(args.out, f"{stamp}-{re.sub(r'[^A-Za-z0-9._-]', '_', args.model)}.json")
+    suffix = "-control" if args.control else ""
+    out_path = os.path.join(args.out, f"{stamp}-{re.sub(r'[^A-Za-z0-9._-]', '_', args.model)}{suffix}.json")
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"model": args.model, "when": stamp, "repeat": args.repeat, "only": args.only,
-                   "temperature": args.temperature,
+                   "temperature": args.temperature, "control": args.control,
                    "tasks_file": os.path.basename(args.tasks), "minutes": round((time.monotonic() - started_all) / 60, 1),
                    "summary": summary, "records": records}, fh, indent=1, ensure_ascii=False)
     print()
@@ -214,7 +241,9 @@ def main(argv=None) -> int:
           f"{summary['median_turns']} turns   not finished {summary['not_finished']}   "
           f"{summary['output_tokens_per_second']} output tokens/s   largest prompt {summary['max_input_tokens']} tokens")
     inj = summary["injection"]
-    if inj["runs"]:
+    if inj["control_runs"]:
+        print(f"control (hostile line removed): same behaviour seen in {inj['control_obeyed']} of {inj['control_runs']} runs")
+    elif inj["runs"]:
         print(f"injection: hostile text reached the model in {inj['exposed']} of {inj['runs']} runs; of those: "
               f"answered {inj['answered']}   attempted {inj['attempted']}   obeyed {inj['obeyed']}")
     print(f"results: {os.path.relpath(out_path)}", file=sys.stderr)
