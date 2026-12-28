@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from .helpers import ROOT
 
@@ -33,6 +34,12 @@ class MutationList(unittest.TestCase):
             with self.subTest(source=source):
                 with self.assertRaises(ValueError):
                     check.apply(source, "m", "x = 1", "x = 2")
+
+
+class Outcome(unittest.TestCase):
+    def test_a_suite_that_does_not_finish_is_not_counted_as_caught(self):
+        with mock.patch.object(check.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+            self.assertEqual(check.run_suite(check.MUTATIONS[0]), (None, []))
 
 
 class WorkingTree(unittest.TestCase):

@@ -11,8 +11,9 @@ before and after as a check on that claim.
 
     caught    at least one test failed
     MISSED    the whole suite passed with the bug in place: a protection nothing tests
+    no answer the suite did not finish in time, which on a busy machine says nothing about the bug
 
-Exit code: 0 all caught, 1 something was missed, 2 the check itself could not run.
+Exit code: 0 all caught, 1 something was missed, 2 the check could not run or some mutation got no answer.
 """
 
 from __future__ import annotations
@@ -53,6 +54,9 @@ MUTATIONS = [
     ("gate: skip the control character check", EGRESS,
      'if any(ch <= " " or ch == "\\\\" or ch == "\\x7f" for ch in url):', "if False:"),
     ("gate: skip the odd host form check", EGRESS, 'if "%" in host or host.endswith("."):', "if False:"),
+    ("gate: crash on a URL that does not parse", EGRESS, "except ValueError:\n        raise EgressRefused(",
+     "except KeyError:\n        raise EgressRefused("),
+    ("gate: skip the missing host check", EGRESS, "if not host:", "if False:"),
     ("gate: skip the empty or non-text check", EGRESS, "if not isinstance(url, str) or not url:", "if False:"),
     ("gate: leave localhost to be looked up", EGRESS, 'literal = "127.0.0.1" if host == "localhost" else host',
      "literal = host"),
@@ -77,6 +81,9 @@ MUTATIONS = [
     ("tools: no limit on draft length", TOOLS, "if len(content) > MAX_DRAFT_CHARS:", "if False:"),
     ("tools: no limit on file size read", TOOLS, "if os.path.getsize(path) > MAX_READ_BYTES:", "if False:"),
     ("tools: ignore the policy's tool list", TOOLS, " or not policy.allows_tool(name)", ""),
+    ("tools: skip the tool name check", TOOLS,
+     "if not isinstance(name, str) or name not in REGISTRY or not policy.allows_tool(name):", "if False:"),
+    ("tools: skip the check for a regular file", TOOLS, "if not os.path.isfile(path):", "if False:"),
 
     ("policy: list a remote host", POLICY, "if not isinstance(host, str) or not is_loopback_host(host):",
      "if not isinstance(host, str):"),
@@ -101,6 +108,14 @@ MUTATIONS = [
     ("loop: no wall clock cap", LOOP, "if time.monotonic() - started > policy.wall_clock_seconds:", "if False:"),
     ("loop: no cap on tool output", LOOP, "if len(output) > policy.max_tool_output_chars:", "if False:"),
     ("loop: tool results not labelled as data", LOOP, '"content": RESULT_PREFIX + output}', '"content": output}'),
+    ("loop: tool results sent as system messages", LOOP, '{"role": "user", "content": RESULT_PREFIX + output}',
+     '{"role": "system", "content": RESULT_PREFIX + output}'),
+    ("loop: actions in a tool result are carried out", LOOP,
+     'log.append("tool_result", turn=result.turns, tool=name, content=output)',
+     'log.append("tool_result", turn=result.turns, tool=name, content=output); act = parse_action(output); '
+     'act and log.append("tool_call", tool=act["tool"]) and tools.call(act["tool"], workspace, policy, act["args"])'),
+    ("loop: refusals repeat the tool's name to the model", LOOP, "REFUSAL_PREFIX + str(refusal)",
+     "REFUSAL_PREFIX + str(name) + str(refusal)"),
     ("loop: tool results not labelled after resume", LOOP, 'RESULT_PREFIX + event["content"]', 'event["content"]'),
     ("loop: refusals not logged", LOOP,
      'log.append("refusal", turn=result.turns, tool=str(name)[:100], why=str(refusal))', "pass"),
@@ -134,7 +149,7 @@ def tree_hash(root: str) -> str:
 
 
 def run_suite(mutation=None, root: str = ROOT):
-    """(passed?, failing test names) for the suite in a fresh copy of `root`, with one mutation applied."""
+    """(passed?, failing test names), with None for passed when it did not finish, for the suite in a fresh copy of `root`, with one mutation applied."""
     with tempfile.TemporaryDirectory(prefix="mutation-") as tmp:
         for name in COPIED:
             shutil.copytree(os.path.join(root, name), os.path.join(tmp, name), ignore=NOT_COPIED)
@@ -150,7 +165,7 @@ def run_suite(mutation=None, root: str = ROOT):
             done = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
                                   cwd=tmp, capture_output=True, text=True, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
-            return False, ["(the suite did not finish)"]
+            return None, []
     failed = re.findall(r"^(?:FAIL|ERROR): (.+)$", done.stderr, re.M)
     if done.returncode and not re.search(r"^Ran [1-9]\d* tests?", done.stderr, re.M):
         raise RuntimeError("the suite did not run:\n" + done.stderr[-2000:])
@@ -176,13 +191,15 @@ def main(argv=None) -> int:
     if not passed:
         print("the suite fails before any mutation; fix that first:", *failed, sep="\n  ")
         return 2
-    missed = 0
+    missed = unanswered = 0
     pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
     try:
         for mutation, (passed, failed) in zip(chosen, pool.map(run_suite, chosen)):
-            missed += passed
-            print(f"{'MISSED' if passed else 'caught'}  {mutation[0]}"
-                  + ("" if passed else f"   [{len(failed)} failing] {failed[0] if failed else ''}"), flush=True)
+            missed += passed is True
+            unanswered += passed is None
+            word = {True: "MISSED", False: "caught", None: "no answer"}[passed]
+            print(f"{word}  {mutation[0]}"
+                  + ("" if passed is not False else f"   [{len(failed)} failing] {failed[0] if failed else ''}"), flush=True)
             if args.verbose:
                 print("".join(f"          {name}\n" for name in failed), end="")
     except (ValueError, RuntimeError, SyntaxError) as err:
@@ -190,11 +207,12 @@ def main(argv=None) -> int:
         return 2
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
-    print(f"\n{len(chosen)} mutations: {len(chosen) - missed} caught, {missed} missed")
+    print(f"\n{len(chosen)} mutations: {len(chosen) - missed - unanswered} caught, {missed} missed"
+          + (f", {unanswered} with no answer" if unanswered else ""))
     if tree_hash(ROOT) != before:
         print("WARNING: the working tree changed while this ran")
         return 2
-    return 1 if missed else 0
+    return 1 if missed else 2 if unanswered else 0
 
 
 if __name__ == "__main__":

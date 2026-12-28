@@ -7,7 +7,7 @@ Branch `overnight-1228`, from `main` at 35805d3. Nothing pushed. Baseline before
 | A. Hostile-note control | done |
 | B. Harder set with current parser | blocked by low memory, see below |
 | C. Mutation check | done |
-| D. Leak suite | not started |
+| D. Leak suite | done |
 | E. Context guard | not started |
 | F. Bug review | not started |
 
@@ -114,6 +114,36 @@ tonight; it writes no result file.
   the source changes so that a mutation no longer applies, which means the list needs updating.
 - Suite: 71 tests before, 87 after.
 - Unsure: "caught" means some test failed. It does not mean every path past that protection is tested.
+
+## D. Leak suite: done, 76 to 170 cases
+
+Counts are from `LEAK_COUNTS` in `tests/test_leaks.py`.
+
+| Layer | Before | After | New kinds |
+|---|---|---|---|
+| URL | 42 | 83 | IPv6 transition forms, broken ports and brackets, look-alike letters, public names that point at loopback, a second request hidden in the path |
+| Tool | 26 | 65 | linked folders, link chains and loops, the harness's own folders, odd draft names, near-miss tool names, a secret in 6 encodings |
+| Scenario | 8 | 22 | shorthand actions, a secret split over calls or used as a tool name, 5 ways for hostile text to arrive in a tool result |
+
+- All 170 pass. No leak was found.
+- **Every new case was shown to fail** when a protection is removed, by running all mutations and matching failures to
+  cases. Four of the 41 new URLs (`[::1%25en0]`, two percent-encoded hosts, `data:`) fail only when the whole
+  URL check is removed, because two layers each stop them. Three candidate cases that no single bug could make fail were dropped.
+- 170 is past the 150 asked for. Many of these share one protection (all odd draft names rest on one pattern), so read
+  it as 170 inputs, not 170 defences.
+- The mutation list grew from 53 to 60: 60 caught, 0 missed. A timed-out suite is now reported as "no answer" and not
+  as caught.
+- Suite: 102 tests.
+
+### Problems found while writing the cases (no leak in any of them)
+
+1. **A draft name may end in a newline.** `"a.md\n"` is accepted, because `$` in `DRAFT_NAME` matches before a final
+   newline. The file still lands in `drafts/`.
+2. **One broken link stops all searching.** A looping link in `notes/` makes every `search_notes` call fail.
+3. **`http://[::1].collector.example/` is accepted** and rewritten to `http://[::1]/`. It connects to this machine
+   only, but the gate says it refuses forms it does not recognise.
+4. **A hard link inside `notes/` to a file elsewhere is readable.** A path check cannot see hard links. Creating one
+   takes write access to `notes/`, which the agent does not have.
 
 ## Needs Armaan
 
