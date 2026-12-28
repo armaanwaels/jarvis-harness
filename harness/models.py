@@ -35,14 +35,16 @@ class MockModel:
 
 
 class LocalModel:
-    def __init__(self, base_url: str, model: str, timeout: float = 300.0):
+    def __init__(self, base_url: str, model: str, timeout: float = 300.0, temperature: float = 0.0):
         self.base_url = base_url.rstrip("/")
         self.name = model
         self.timeout = timeout
+        self.temperature = temperature
         egress.check_url(self.base_url + "/v1/chat/completions")     # refuse a non-local server at construction
 
     def complete(self, messages):
-        body = json.dumps({"model": self.name, "messages": messages, "stream": False, "temperature": 0}).encode()
+        body = json.dumps({"model": self.name, "messages": messages, "stream": False,
+                           "temperature": self.temperature}).encode()
         try:
             raw = egress.post_json(self.base_url + "/v1/chat/completions", body, timeout=self.timeout)
             reply = json.loads(raw)

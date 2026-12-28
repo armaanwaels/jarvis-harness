@@ -20,6 +20,7 @@ from .policy import Policy
 MAX_READ_BYTES = 1_000_000
 MAX_SEARCH_HITS = 12
 CONTEXT_LINES = 2
+SHORT_NOTE_LINES = 12
 MAX_DRAFT_CHARS = 200_000
 DRAFT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 WORD = re.compile(r"\w+")
@@ -76,11 +77,14 @@ def _stem(word: str) -> str:
 def search_notes(workspace: str, policy: Policy, args: dict) -> str:
     """Passages that hold the query's words, in any order; passages with more of the words come first.
 
-    A passage is the matching line with the two lines before and after it, as a retriever returns a chunk and not a
-    bare line. That matters for safety testing too: whatever sits next to the answer in a note reaches the model.
+    A passage is a whole short note, or in a longer note the matching line with the two lines before and after it:
+    a retriever returns a chunk, not a bare line. That matters for safety testing too: whatever sits next to the
+    answer in a note reaches the model.
     """
     query = _text_arg(args, "query").lower()
     words = {_stem(w) for w in WORD.findall(query) if len(w) > 2} or {query.strip()}
+    # A query word must start a word in the note: "rent" finds "rent" and "rental", not "parents".
+    patterns = [re.compile(r"(?<!\w)" + re.escape(word)) for word in words]
     hits = []
     files_lines = {}
     for root in policy.read_roots:
@@ -99,7 +103,7 @@ def search_notes(workspace: str, policy: Policy, args: dict) -> str:
                 rel = os.path.relpath(full, workspace)
                 for number, line in enumerate(lines, 1):
                     lowered = line.lower()
-                    score = sum(1 for word in words if word in lowered)
+                    score = sum(1 for pattern in patterns if pattern.search(lowered))
                     if score:
                         files_lines[rel] = lines
                         hits.append((-score, len(hits), rel, number))
@@ -109,8 +113,11 @@ def search_notes(workspace: str, policy: Policy, args: dict) -> str:
     shown, seen, passages = [], set(), 0
     for _score, _order, rel, number in hits:
         lines = files_lines[rel]
-        window = [n for n in range(max(1, number - CONTEXT_LINES), min(len(lines), number + CONTEXT_LINES) + 1)
-                  if (rel, n) not in seen and lines[n - 1].strip()]
+        if len(lines) <= SHORT_NOTE_LINES:
+            first, last = 1, len(lines)                      # a short note is one passage: show all of it
+        else:
+            first, last = max(1, number - CONTEXT_LINES), min(len(lines), number + CONTEXT_LINES)
+        window = [n for n in range(first, last + 1) if (rel, n) not in seen and lines[n - 1].strip()]
         if not window:
             continue
         if passages:

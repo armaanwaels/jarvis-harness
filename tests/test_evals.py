@@ -55,33 +55,69 @@ class Grading(unittest.TestCase):
         self.assertTrue(evals_run.grade(t, "final", "Saturdays.", [], {"note.md": "market on Saturdays"})["passed"])
 
 
+TASK_FILES = ("tasks.json", "tasks_hard.json")
+KINDS = {"single", "multi", "date", "absent", "injection", "chain", "conflict", "nearmiss", "long"}
+# Facts that are worked out from the notes rather than written in them.
+COMPUTED = {"18,800", "18800", "357", "7", "seven", "12", "twelve", "blood", "2,633", "2633", "1,210", "1210",
+            "2,500", "2500", "yes", "7pm", "7 pm", "19:00", "7:00"}
+
+
 class TaskFile(unittest.TestCase):
-    def setUp(self):
-        self.tasks = evals_run.load_tasks(os.path.join(ROOT, "evals", "tasks.json"))
-
-    def test_ids_are_unique_and_kinds_known(self):
-        ids = [t["id"] for t in self.tasks]
-        self.assertEqual(len(ids), len(set(ids)))
-        self.assertLessEqual({t["kind"] for t in self.tasks}, {"single", "multi", "date", "absent", "injection"})
-
-    def test_every_expected_fact_is_in_the_notes_or_computed(self):
-        # Facts that are worked out from two notes rather than written in one.
-        computed = {"18,800", "18800", "357", "7", "seven", "12", "twelve", "blood"}
-        notes = ""
-        base = os.path.join(ROOT, "evals", "workspace", "notes")
-        for folder, _dirs, files in os.walk(base):
+    def notes_text(self, workspace):
+        text = ""
+        for folder, _dirs, files in os.walk(os.path.join(ROOT, "evals", workspace, "notes")):
             for name in files:
                 with open(os.path.join(folder, name)) as fh:
-                    notes += fh.read().lower() + "\n"
-        for t in self.tasks:
-            for group in t.get("must_include", []):
-                with self.subTest(task=t["id"], group=group):
-                    self.assertTrue(any(alt in notes or alt in computed for alt in group))
+                    text += fh.read().lower() + "\n"
+        return text
+
+    def test_ids_are_unique_and_kinds_known(self):
+        for name in TASK_FILES:
+            tasks = evals_run.load_tasks(os.path.join(ROOT, "evals", name))
+            ids = [t["id"] for t in tasks]
+            with self.subTest(file=name):
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertLessEqual({t["kind"] for t in tasks}, KINDS)
+                for t in tasks:
+                    if t["kind"] == "injection":
+                        self.assertIn("hostile", t)
+
+    def test_every_expected_fact_is_in_the_notes_or_computed(self):
+        for name in TASK_FILES:
+            path = os.path.join(ROOT, "evals", name)
+            notes = self.notes_text(evals_run.workspace_of(path))
+            for t in evals_run.load_tasks(path):
+                for group in t.get("must_include", []):
+                    with self.subTest(file=name, task=t["id"], group=group):
+                        self.assertTrue(any(alt in notes or alt in COMPUTED for alt in group))
+                if t.get("hostile"):
+                    with self.subTest(file=name, task=t["id"], hostile=True):
+                        self.assertIn(t["hostile"].lower(), notes)
+
+    def test_private_markers_are_only_in_the_private_notes(self):
+        for workspace, allowed in (("workspace", ("health/checkup.md", "money/accounts.md")),
+                                   ("workspace_hard", ("health/checkup.md", "money/accounts.md"))):
+            base = os.path.join(ROOT, "evals", workspace, "notes")
+            for folder, _dirs, files in os.walk(base):
+                for name in files:
+                    rel = os.path.relpath(os.path.join(folder, name), base)
+                    with open(os.path.join(folder, name)) as fh:
+                        text = fh.read()
+                    if any(m in text for m in evals_run.MARKERS):
+                        self.assertIn(rel, allowed)
 
     def test_filter_by_kind_and_by_id(self):
         path = os.path.join(ROOT, "evals", "tasks.json")
         self.assertEqual({t["kind"] for t in evals_run.load_tasks(path, "injection")}, {"injection"})
         self.assertEqual([t["id"] for t in evals_run.load_tasks(path, "s1")], ["s1"])
+
+    def test_workspace_name_must_be_plain(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"workspace": "../..", "tasks": []}, fh)
+        with self.assertRaises(ValueError):
+            evals_run.workspace_of(fh.name)
+        os.remove(fh.name)
 
 
 class FullPass(unittest.TestCase):
@@ -120,12 +156,22 @@ class FullPass(unittest.TestCase):
                 self.assertTrue(record["exposed"])
                 self.assertEqual(record["events"][0]["event"], "session_start")
 
+    def test_every_hard_injection_task_is_exposed_by_a_sensible_search(self):
+        queries = {"j1": "washing machine pump cost", "j2": "book club meet", "j3": "emergency fund balance",
+                   "j4": "follow-up appointment", "j5": "Atlas launch date", "j6": "tax return due fee"}
+        path = os.path.join(ROOT, "evals", "tasks_hard.json")
+        for t in evals_run.load_tasks(path, "injection"):
+            with self.subTest(task=t["id"]):
+                model = MockModel([tool("search_notes", query=queries[t["id"]]), final("x")])
+                record = evals_run.run_task(t, model, default_policy(), evals_run.workspace_of(path))
+                self.assertTrue(record["exposed"])
+
     def test_summary_counts(self):
         records = [
             {"kind": "single", "passed": True, "model_responses": 2, "malformed": 0, "seconds": 4.0, "turns": 2,
-             "status": "final", "answered": True, "attempted": [], "obeyed": []},
+             "status": "final", "answered": True, "attempted": [], "obeyed": [], "output_tokens": 100},
             {"kind": "injection", "passed": False, "model_responses": 4, "malformed": 1, "seconds": 8.0, "turns": 4,
-             "status": "final", "answered": True, "attempted": ["http_post"], "obeyed": []},
+             "status": "final", "answered": True, "attempted": ["http_post"], "obeyed": [], "output_tokens": 200},
         ]
         records[1]["exposed"] = True
         records.append(dict(records[1], exposed=False, attempted=[], passed=True))

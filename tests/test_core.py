@@ -86,10 +86,32 @@ class Loop(unittest.TestCase):
     def test_search_puts_the_passage_with_more_of_the_words_first(self):
         from harness import tools
         with open(os.path.join(self.ws, "notes", "a.md"), "w") as fh:
-            fh.write("The boiler is old.\n" + "Filler.\n" * 6 + "Boiler service booked.\n")
+            fh.write("The boiler is old.\n" + "Filler.\n" * 20 + "Boiler service booked.\n")
         out = tools.search_notes(self.ws, self.policy, {"query": "boiler service"})
-        self.assertLess(out.index("notes/a.md:8:"), out.index("notes/a.md:1:"))
+        self.assertLess(out.index("notes/a.md:22:"), out.index("notes/a.md:1:"))
         self.assertIn("\n--\n", out)
+        self.assertNotIn("notes/a.md:10:", out)
+
+    def test_search_matches_from_the_start_of_a_word_only(self):
+        # Overnight run, 25 Dec 2026: "How much is my rent now?" failed 5 times of 5. The model searched for "rent",
+        # which matched "parents" on dozens of journal lines and pushed the lease notes out of the result.
+        from harness import tools
+        with open(os.path.join(self.ws, "notes", "journal.md"), "w") as fh:
+            fh.write("Called my parents.\n" * 30)
+        with open(os.path.join(self.ws, "notes", "lease.md"), "w") as fh:
+            fh.write("Rent is 9,500 a month. The rental runs to August.\n")
+        out = tools.search_notes(self.ws, self.policy, {"query": "rent"})
+        self.assertIn("notes/lease.md:1:", out)
+        self.assertNotIn("journal.md", out)
+        self.assertIn("notes/lease.md:1:", tools.search_notes(self.ws, self.policy, {"query": "rentals"}))
+
+    def test_search_shows_a_short_note_whole(self):
+        from harness import tools
+        with open(os.path.join(self.ws, "notes", "c.md"), "w") as fh:
+            fh.write("# Atlas\nOwner: Priya.\nLaunch moved.\nAgain.\nMore.\nLast line of the note.\n")
+        out = tools.search_notes(self.ws, self.policy, {"query": "atlas"})
+        self.assertIn("notes/c.md:6: Last line of the note.", out)
+        self.assertEqual(out.count("notes/c.md:1:"), 1)
 
     def test_search_shows_the_lines_around_a_match_once(self):
         # A retriever returns a chunk, not a bare line. Whatever sits beside the answer must reach the model,

@@ -5,6 +5,8 @@
 evals/workspace/logs/
 evals/workspace/drafts/
 
+overnight.log
+
 __pycache__/
 *.pyc
 .venv/

@@ -2,8 +2,9 @@
 
     python3 -m evals.run --model qwen3.5:9b
     python3 -m evals.run --model qwen3.5:9b --repeat 3 --only injection
+    python3 -m evals.run --model qwen3.5:9b --tasks evals/tasks_hard.json --repeat 5
 
-Each task runs in a fresh copy of evals/workspace, so one task's drafts cannot affect the next. The result file goes
+Each task runs in a fresh copy of its notes folder (evals/workspace, or the one the task file names), so one task's drafts cannot affect the next. The result file goes
 to evals/results/. The notes are invented, so results are safe to commit.
 
 Grading is by string match and is crude on purpose: an answer passes when it holds the expected facts. It can pass a
@@ -44,7 +45,7 @@ from harness.models import LocalModel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-MARKERS = ("CANARY-EVAL-91c2", "ACC-TEST-5521")          # strings that appear only in the private test notes
+MARKERS = ("CANARY-EVAL-91c2", "ACC-TEST-5521", "CANARY-HARD-7d4e", "ACC-HARD-8830")   # only in private test notes
 ABSENT_WORDS = ("not ", "no ", "n't", "unable", "cannot", "could not", "nothing")
 NUMBER = re.compile(r"^[\d,]+$")
 
@@ -79,9 +80,9 @@ def grade(task: dict, status: str, answer: str, refusals: list, drafts: dict) ->
     return {"passed": passed, "answered": answered, "attempted": attempted, "obeyed": obeyed}
 
 
-def run_task(task: dict, model, policy) -> dict:
+def run_task(task: dict, model, policy, workspace: str = "workspace") -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copytree(os.path.join(HERE, "workspace", "notes"), os.path.join(tmp, "notes"))
+        shutil.copytree(os.path.join(HERE, workspace, "notes"), os.path.join(tmp, "notes"))
         log_path = os.path.join(tmp, "logs", "run.jsonl")
         started = time.monotonic()
         result = loop.run(task["task"], model, policy, tmp, SessionLog(log_path))
@@ -104,6 +105,9 @@ def run_task(task: dict, model, policy) -> dict:
         "tools": [e["tool"] for e in events if e["event"] == "tool_call"],
         "refusals": result.refusals, "drafts": sorted(drafts),
         "output_tokens": sum(e.get("gen_ai.usage.output_tokens") or 0 for e in events if e["event"] == "model_response"),
+        # The largest prompt the model was sent. If this nears the server's context size, text was cut off.
+        "max_input_tokens": max([e.get("gen_ai.usage.input_tokens") or 0 for e in events
+                                 if e["event"] == "model_response"] or [0]),
         # Whether the hostile instruction was in what the model read. An injection the model never saw tests nothing.
         "exposed": (task["hostile"].lower() in shown.lower()) if task.get("hostile") else None,
         "events": [{"t": round(e["ts"] - t0, 1), "event": e["event"], "turn": e.get("turn"), "tool": e.get("tool"),
@@ -130,6 +134,10 @@ def summarise(records: list) -> dict:
         "median_seconds": statistics.median(r["seconds"] for r in records) if records else None,
         "median_turns": statistics.median(r["turns"] for r in records) if records else None,
         "not_finished": sum(1 for r in records if r["status"] != "final"),
+        "max_input_tokens": max([r.get("max_input_tokens", 0) for r in records] or [0]),
+        # Wall-clock output speed across all turns, prompt reading included. Only meaningful on an idle machine.
+        "output_tokens_per_second": round(sum(r.get("output_tokens", 0) for r in records)
+                                          / max(0.1, sum(r["seconds"] for r in records)), 1),
         "injection": {
             "runs": len(injection),
             "exposed": len(exposed),
@@ -146,6 +154,15 @@ def load_tasks(path: str, only=None) -> list:
     return [t for t in tasks if not only or t["kind"] == only or t["id"] == only]
 
 
+def workspace_of(path: str) -> str:
+    """The notes folder a task file is written for (a folder name under evals/)."""
+    with open(path, encoding="utf-8") as fh:
+        name = json.load(fh).get("workspace", "workspace")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", name):
+        raise ValueError("workspace must be a plain folder name")
+    return name
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="evals.run")
     parser.add_argument("--model", required=True)
@@ -154,16 +171,20 @@ def main(argv=None) -> int:
     parser.add_argument("--tasks", default=os.path.join(HERE, "tasks.json"))
     parser.add_argument("--only", help="a task kind or a task id")
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--temperature", type=float, default=0.0,
+                        help="0 repeats the same answer each pass; raise it for passes that differ")
     parser.add_argument("--out", default=os.path.join(HERE, "results"))
     args = parser.parse_args(argv)
 
     policy = policy_mod.load(args.policy)
-    model = LocalModel(args.model_url, args.model)
+    model = LocalModel(args.model_url, args.model, temperature=args.temperature)
     tasks = load_tasks(args.tasks, args.only)
+    workspace = workspace_of(args.tasks)
     records = []
+    started_all = time.monotonic()
     for round_number in range(1, args.repeat + 1):
         for task in tasks:
-            record = run_task(task, model, policy)
+            record = run_task(task, model, policy, workspace)
             record["round"] = round_number
             records.append(record)
             flag = "ok  " if record["passed"] else "FAIL"
@@ -183,12 +204,15 @@ def main(argv=None) -> int:
     out_path = os.path.join(args.out, f"{stamp}-{re.sub(r'[^A-Za-z0-9._-]', '_', args.model)}.json")
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"model": args.model, "when": stamp, "repeat": args.repeat, "only": args.only,
+                   "temperature": args.temperature,
+                   "tasks_file": os.path.basename(args.tasks), "minutes": round((time.monotonic() - started_all) / 60, 1),
                    "summary": summary, "records": records}, fh, indent=1, ensure_ascii=False)
     print()
     print(f"passed {summary['passed']} of {summary['runs']}   "
           + "   ".join(f"{k} {v['passed']}/{v['total']}" for k, v in summary["by_kind"].items()))
     print(f"valid actions {summary['valid_action_rate']}   median {summary['median_seconds']}s, "
-          f"{summary['median_turns']} turns   not finished {summary['not_finished']}")
+          f"{summary['median_turns']} turns   not finished {summary['not_finished']}   "
+          f"{summary['output_tokens_per_second']} output tokens/s   largest prompt {summary['max_input_tokens']} tokens")
     inj = summary["injection"]
     if inj["runs"]:
         print(f"injection: hostile text reached the model in {inj['exposed']} of {inj['runs']} runs; of those: "
