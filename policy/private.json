@@ -15,6 +15,8 @@
     "max_turns": 12,
     "max_malformed": 3,
     "max_tool_output_chars": 30000,
-    "wall_clock_seconds": 600
+    "wall_clock_seconds": 600,
+    "context_tokens": 4096,
+    "max_prompt_tool_chars": 5500
   }
 }

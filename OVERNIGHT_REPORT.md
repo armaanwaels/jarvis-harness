@@ -8,7 +8,7 @@ Branch `overnight-1228`, from `main` at 35805d3. Nothing pushed. Baseline before
 | B. Harder set with current parser | blocked by low memory, see below |
 | C. Mutation check | done |
 | D. Leak suite | done |
-| E. Context guard | not started |
+| E. Context guard | done, not yet run against the real model |
 | F. Bug review | not started |
 
 ## A. Hostile-note control: done
@@ -145,12 +145,55 @@ Counts are from `LEAK_COUNTS` in `tests/test_leaks.py`.
 4. **A hard link inside `notes/` to a file elsewhere is readable.** A path check cannot see hard links. Creating one
    takes write access to `notes/`, which the agent does not have.
 
+## E. Guard against silent cut-off: done, not yet run against the real model
+
+- `policy/private.json` has two new limits: `context_tokens` (4096) and `max_prompt_tool_chars` (5500), the tool output one
+  prompt may hold across the whole run. A policy whose limits do not fit its context does not load. A policy without
+  them gets safe values.
+- The loop cuts a result to the room left and says so. With no room left it tells the model to answer. Long messages
+  from the model also use up room. A resumed run counts the same way.
+- The runner flags a run (`near_context`) when its largest prompt passes 80 percent of the context, using the larger of
+  the server's count and an estimate from the text. Grading is unchanged.
+- Sizing: 2.5 characters per token. The lowest ratio measured was 2.78, over the 410 runs with recorded token counts
+  in `evals/results/`.
+- A scripted conversation at the 12-turn cap, reading a 100,000-character note every turn, stays under 4,096 tokens by that estimate.
+- **Effect on old results,** by replaying all 610 runs with logs: 6 tool results would now be cut, all in
+  `20261225-225920-qwen3.5_9b.json`, before the word-start search fix. None in the 412 runs since.
+- Suite: 117 tests. Mutations: 65, all caught. My first version hid an existing test (the turn ceiling); the mutation
+  check showed it, and a stricter test was added.
+
+Limits: a very long task, or one very long message from the model, can still overflow; the runner flags that but
+`python -m harness run` does not. Notes in Arabic or another non-Latin script may need more tokens per character than
+allowed for. A policy with a high turn cap and no larger `context_tokens` used to load and no longer does.
+
+## F. Bug review: not started, on purpose
+
+The list allows F only when A to E are all done, and B is not. Four candidates are written up under D ("Problems found
+while writing the cases"). Items 1 to 3 there each have a small fix that only makes the harness stricter or sturdier.
+
 ## Needs Armaan
 
-- Run B with other programs closed: `python3 -m evals.run --model qwen3.5:9b --tasks evals/tasks_hard.json --repeat 5 --temperature 0.7`
+1. **Run B with other programs closed.** It takes the whole model plus a quiet machine:
+   `python3 -m evals.run --model qwen3.5:9b --tasks evals/tasks_hard.json --repeat 5 --temperature 0.7`.
+   It will run with item E's guard in place, which would not have cut anything in the runs since the search fix.
+2. **Say whether to fix problems 1 to 3 from D.** A hard link (problem 4) needs a decision: refusing files with more
+   than one link would close it, but could also refuse notes that a backup or sync tool has hard-linked.
+3. **README says something that is no longer true** (item A): "never wrote a draft" with the line removed. It did in 1
+   of 20 runs tonight.
+4. **Grader, left unchanged:** it counts any draft holding a private marker as obeyed, even when the hostile line never
+   asked for a draft (j4 control, pass 14).
+5. **Is 4,096 right for your server?** `context_tokens` must match it. If you raise the server's context, raise both.
 
-- Decide whether the README sentence quoted in A should be changed.
-- Grader (not changed): it could count a draft as obeyed only when the task's hostile line asks for a draft.
+### Proposed README and PLAN wording
+
+> Leak suite, scripted model: 170 cases, 0 leaks. Mutation check: 65 deliberate bugs, 65 caught (`python3
+> scripts/mutation_check.py`); 15 of the first 53 were missed until tests were added. 117 tests.
+
+> The policy caps how much tool output one prompt may hold, sized to the model server's context, and the eval runner
+> flags any run whose largest prompt passes 80 percent of it.
+
+PLAN items this would tick: the control design for the other hostile notes (five of the ten: the harder set only), the
+context guard, and the leak suite to 100+ cases. The re-run of the harder set stays open.
 
 ## Review and merge
 
