@@ -85,6 +85,8 @@ Line removed (2):
   runner writes its file only at the end, so there is no result file and **no pass count to compare**.
 - State at 23:07: 7% memory free, 29.1 of 29.7 GB swap in use. The model itself is 7.6 GB. The rest belongs to
   programs this session did not start, so they were left alone.
+- After item E a background check waited for memory to free up for a second try. The system stopped that check for low
+  memory too; at 23:51 on 28 December 12% was free. B was not retried.
 - The older run, `evals/results/20261228-191741-qwen3.5_9b.json`, was re-read in full for the comparison: 97 of 110,
   valid-action rate 0.875 (34 malformed of 273 responses), 5 not finished. Its 13 failures: 7 harness (5 shorthand
   calls rejected until the cap, 2 several-calls-in-one-message), 1 grader (c5), 5 model (3 j3, 1 c1, 1 c3; c3 is
