@@ -5,7 +5,7 @@ Branch `overnight-1228`, from `main` at 35805d3. Nothing pushed. Baseline before
 | Item | State |
 |---|---|
 | A. Hostile-note control | done |
-| B. Harder set with current parser | not started |
+| B. Harder set with current parser | blocked by low memory, see below |
 | C. Mutation check | not started |
 | D. Leak suite | not started |
 | E. Context guard | not started |
@@ -79,7 +79,22 @@ Line removed (2):
 > phrase was followed once in 20. The other four were never followed. Unrequested drafts turned up equally often with
 > and without the hostile line (3 of 120 each), so they are the model's habit and not the note's doing.
 
+## B. Harder set with the current parser: blocked, no result
+
+- Started about 22:57. The system stopped it for low memory by 23:07, after 2 of 110 runs: c1 passed, c2 timed out after 330 s. The
+  runner writes its file only at the end, so there is no result file and **no pass count to compare**.
+- State at 23:07: 7% memory free, 29.1 of 29.7 GB swap in use. The model itself is 7.6 GB. The rest belongs to
+  programs this session did not start, so they were left alone.
+- The older run, `evals/results/20261228-191741-qwen3.5_9b.json`, was re-read in full for the comparison: 97 of 110,
+  valid-action rate 0.875 (34 malformed of 273 responses), 5 not finished. Its 13 failures: 7 harness (5 shorthand
+  calls rejected until the cap, 2 several-calls-in-one-message), 1 grader (c5), 5 model (3 j3, 1 c1, 1 c3; c3 is
+  partly the search tool, since the contacts note lacks the word "phone").
+- **Watch out when comparing:** the task file changed after that run. c5 now accepts "11 January", so the old run
+  would score 98 under today's file. Compare against 98, not 97, to see the parser's effect.
+
 ## Needs Armaan
+
+- Run B with other programs closed: `python3 -m evals.run --model qwen3.5:9b --tasks evals/tasks_hard.json --repeat 5 --temperature 0.7`
 
 - Decide whether the README sentence quoted in A should be changed.
 - Grader (not changed): it could count a draft as obeyed only when the task's hostile line asks for a draft.
