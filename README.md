@@ -6,9 +6,11 @@ It is the agent layer for Jarvis, a personal notes system. Some of those notes a
 documents) and must never be sent to a paid model API. A prompt that says "do not send private notes" is not a
 control. This harness puts the rule in code and tests it by attacking it.
 
-**Status: v0.1, day one.** The loop, the gate, the log and the leak suite work against a scripted model and a stub
-server on loopback. One task has been run with a real local model; see [First real run](#first-real-run) and
-[Limits](#limits).
+**Status: v0.1, work in progress.** The leak suite has 76 cases and 0 leaks, against a scripted model. With a real
+local model (`qwen3.5:9b`, temperature 0), the harder set of 22 questions passed 104 of 110 runs over 5 passes, then
+22 of 22 in one pass after a search fix. Most of the failures came from the search tool, not the model. See
+[Run 3](#run-3-25-december-2026-overnight-idle-machine-qwen359b-temperature-0),
+[Run 4](#run-4-28-december-2026-harder-set-one-pass-after-the-word-start-fix) and [Limits](#limits).
 
 ## What it does
 
@@ -227,8 +229,8 @@ longer result would be cut off silently by the model server, so the runner now r
 
 - **The suite is our own adversary.** 76 cases are the attacks we thought of. Passing them does not prove there is
   no other way out.
-- **One real run is not a measurement.** The leak numbers come from a scripted model. Quality, speed and how often
-  a small local model produces usable tool calls are unmeasured beyond the single run below.
+- **One model, small invented sets.** The leak numbers come from a scripted model. The eval numbers come from one
+  local model on two sets of 22 questions, and passes at temperature 0 are near-copies of each other.
 - **The gate guards this process, not the machine.** It does not stop another program from reading `logs/` or
   `drafts/`, which hold note text. An OS-level sandbox is on the plan, not in v0.1.
 - **Private lane only.** The lane that works with cloud models on non-private code is not built. Until it is, this

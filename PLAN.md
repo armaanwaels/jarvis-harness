@@ -47,7 +47,7 @@ Started 25 December 2026. One rule for this file: nothing is ticked until its nu
       instructions.
 - [ ] Run the leak scenarios with the real model reading hostile notes, not a script.
 - [ ] Read-only leak test of the existing Jarvis MCP path that cloud models use. Report the number as found.
-- [ ] CI on every push.
+- [x] CI on every push.
 
 ## Week 2 (to 8 Jan): evals and the second lane
 
