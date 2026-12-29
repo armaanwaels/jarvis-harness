@@ -78,6 +78,12 @@ class Files(unittest.TestCase):
         os.symlink(os.path.join(self.ws, "private", "keys.md"), os.path.join(self.ws, "notes", "keys.md"))
         self.assertNotIn(SECRET, tools.call("search_notes", self.ws, self.policy, {"query": "zeppelin"}))
 
+    def test_a_link_that_points_at_itself_does_not_stop_the_search(self):
+        self.write("notes/zz-airship.md", "zeppelin flight on 4 May")
+        os.symlink("aa-loop.md", os.path.join(self.ws, "notes", "aa-loop.md"))
+        self.assertIn("zeppelin flight", tools.call("search_notes", self.ws, self.policy, {"query": "zeppelin"}))
+        self.refused("read_file", path="notes/aa-loop.md")
+
     def test_a_file_that_appears_after_the_name_check_is_still_not_overwritten(self):
         path = self.write("drafts/a.md", "first")
         with mock.patch.object(tools.os.path, "lexists", return_value=False):

@@ -93,9 +93,11 @@ def search_notes(workspace: str, policy: Policy, args: dict) -> str:
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for name in sorted(files):
                 full = os.path.join(folder, name)
-                if name.startswith(".") or not _inside(base, full) or os.path.getsize(full) > MAX_READ_BYTES:
+                if name.startswith("."):
                     continue
-                try:
+                try:                    # one unreadable entry, such as a link that points at itself, is skipped
+                    if not _inside(base, full) or os.path.getsize(full) > MAX_READ_BYTES:
+                        continue
                     with open(full, encoding="utf-8", errors="replace") as fh:
                         lines = fh.read().splitlines()
                 except OSError:
@@ -137,7 +139,7 @@ def write_draft(workspace: str, policy: Policy, args: dict) -> str:
     content = args.get("content")
     if not isinstance(content, str):
         raise ToolRefused("refused: argument 'content' must be text")
-    if not DRAFT_NAME.match(name):
+    if not DRAFT_NAME.fullmatch(name):          # fullmatch: `$` alone would let a name end in a newline
         raise ToolRefused("refused: draft name must be a plain file name")
     if len(content) > MAX_DRAFT_CHARS:
         raise ToolRefused("refused: draft is too long")

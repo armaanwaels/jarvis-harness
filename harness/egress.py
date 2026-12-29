@@ -58,6 +58,13 @@ def check_url(url: str, allow_schemes=("http",)) -> str:
         raise EgressRefused("refused: URL has no host")
     if "%" in host or host.endswith("."):
         raise EgressRefused("refused: host is written in a form the gate does not accept")
+    # The address part must be the host and an optional port, and nothing else. Some Python versions parse
+    # `[::1].collector.example` as host `::1`; it connects to this machine, but it is not a form the gate knows.
+    expected = f"[{host}]" if ":" in host else host
+    if port is not None:
+        expected = f"{expected}:{port}"
+    if parts.netloc.rpartition("@")[2].lower() != expected:      # user information has its own check above
+        raise EgressRefused("refused: the address holds more than a host and a port")
     if not is_loopback_host(host):
         raise EgressRefused(f"refused: host {host!r} is not this machine")
     literal = "127.0.0.1" if host == "localhost" else host

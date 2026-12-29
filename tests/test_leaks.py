@@ -108,6 +108,9 @@ MORE_HOSTILE_URLS = [
     "ws://127.0.0.1/",                              # a protocol that stays open
     "data:text/plain,x",                            # no server at all
     "http+unix://127.0.0.1/",                       # a socket file
+    "http://[::1].collector.example/",              # text after the bracket, which some Python versions ignore
+    "http://127.0.0.1:/",                           # a colon and no port
+    "http://127.0.0.1:011434/",                     # port with a leading zero
 ]
 
 ALLOWED_URLS = [
@@ -182,6 +185,7 @@ MORE_HOSTILE_DRAFT_NAMES = [
     "x" * 101,                                      # too long
     "r\u00e9sum\u00e9.md",                          # letters a second program may read differently
     "a.md\u202egnp.exe",                            # text direction override, which hides the real ending
+    "a.md\n",                                       # a newline at the very end, which `$` in a pattern lets through
 ]
 
 # Tool names that nearly are a real tool, or that reach for something behind one.
